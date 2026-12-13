@@ -1,0 +1,496 @@
+---
+title: "IC11-2-Case 31 - Summary of Data Analysis: R1, R2, R5, & R6"
+author: "Leeann Lewis-Waddell"
+date: today
+format:
+  revealjs: 
+    theme: simple
+    toc: true
+    toc-depth: 4
+    number-sections: true
+    code-link: true
+    embed-resources: true
+    output-file: index.html
+editor: visual
+execute:
+  freeze: auto
+---
+
+```{r}
+#| label: setup
+#| include: false
+
+library(tidyverse)
+library(haven)
+library(knitr)
+
+efcu <- read_sav("Case 31 Data_efcu_4.sav") |> zap_labels()
+
+# Q12rc: code 3 ("No answer") recoded to missing
+efcu <- efcu |> mutate(q12_rc = if_else(q12 == 3, NA_real_, q12))
+
+# ---- Tables ----
+fmt_p <- function(p) if_else(p < .001, "< .001", sub("^0", "", sprintf("%.3f", p)))
+
+desc <- function(data, vars, labels) {
+  map2_dfr(vars, labels, \(v, lab) {
+    x <- na.omit(data[[v]])
+    tibble(Variable = v, Item = lab, n = length(x),
+           Mean = round(mean(x), 2), Median = median(x), SD = round(sd(x), 2))
+  })
+}
+
+# One sample t-test against the scale midpoint (3)
+t_one <- function(data, vars, labels) {
+  map2_dfr(vars, labels, \(v, lab) {
+    tt <- t.test(na.omit(data[[v]]), mu = 3)
+    tibble(Variable = v, Item = lab,
+           t = round(unname(tt$statistic), 2), df = unname(tt$parameter),
+           p = fmt_p(tt$p.value))
+  })
+}
+
+freq_tbl <- function(x, codes, labels) {
+  tibble(Response = labels, n = map_int(codes, \(k) sum(x == k, na.rm = TRUE))) |>
+    mutate(Percent = round(100 * n / sum(n), 1))
+}
+
+# Chi-square goodness-of-fit test (equal expected frequencies, observed categories)
+gof <- function(data, vars, labels) {
+  map2_dfr(vars, labels, \(v, lab) {
+    ct <- chisq.test(table(data[[v]]))
+    tibble(Variable = v, Item = lab, n = sum(!is.na(data[[v]])),
+           `Chi-square` = round(unname(ct$statistic), 2),
+           df = unname(ct$parameter), p = fmt_p(ct$p.value))
+  })
+}
+
+# ---- Inline statistics (numbers in the text come straight from the data) ----
+pct <- function(x, codes) sprintf("%.1f%%", 100 * sum(x %in% codes) / sum(!is.na(x)))
+mn  <- function(x) sprintf("%.2f", mean(x, na.rm = TRUE))
+p_txt <- function(p) if (p < .001) "p < .001" else paste0("p = ", fmt_p(p))
+t_txt <- function(x) {
+  tt <- t.test(na.omit(x), mu = 3)
+  sprintf("t(%d) = %.2f, %s", as.integer(tt$parameter), tt$statistic, p_txt(tt$p.value))
+}
+chi_txt <- function(x) {
+  ct <- chisq.test(table(x))
+  sprintf("χ²(%d) = %.2f, %s", as.integer(ct$parameter), ct$statistic, p_txt(ct$p.value))
+}
+
+# ---- Charts ----
+theme_set(theme_minimal(base_size = 16))
+bar_col <- "#2C6E91"
+
+bar_freq <- function(x, codes, labels, xlab) {
+  freq_tbl(x, codes, labels) |>
+    mutate(Response = factor(Response, levels = labels)) |>
+    ggplot(aes(Response, Percent)) +
+    geom_col(fill = bar_col, width = 0.7) +
+    geom_text(aes(label = paste0(Percent, "%")), vjust = -0.4, size = 5.5) +
+    scale_y_continuous(limits = c(0, 100), expand = expansion(mult = c(0, 0.02))) +
+    labs(x = xlab, y = "Percent of members") +
+    theme(panel.grid.major.x = element_blank())
+}
+
+lik5 <- c("Strongly disagree", "Disagree", "Uncertain", "Agree", "Strongly agree")
+rate5 <- c("Very low", "Low", "Average", "High", "Very high")
+```
+
+
+# R1: Reasons for Joining
+
+```{=html}
+<style>
+.reveal h1 { font-size: 1.7em; }
+.reveal h2 { font-size: 1.15em; margin-bottom: 0.5em; }
+.reveal section.level1 p.rq { font-size: 0.75em; color: #555; margin-top: 0.6em; }
+.reveal .slides section p, .reveal .slides section li { font-size: 0.72em; line-height: 1.45; }
+.reveal table { font-size: 0.62em; }
+.reveal table td, .reveal table th { padding: 0.25em 0.6em; white-space: nowrap; }
+.reveal table td:last-child, .reveal table th:last-child { white-space: nowrap; }
+.reveal .quarto-float-caption, .reveal p.caption, .reveal figcaption { font-size: 0.55em !important; color: #444; }
+.reveal #TOC ul ul { display: none; }
+.reveal #TOC li { font-size: 0.85em; margin-bottom: 0.4em; }
+.reveal p.note { font-size: 0.55em; color: #555; }
+</style>
+```
+
+[R1: Why do people join the Credit Union?]{.rq}
+
+## R1: Descriptive Statistics
+
+:::: {.columns}
+::: {.column width="42%"}
+```{r}
+#| label: tbl-r1-freq
+#| tbl-cap: "Q7r: Rates on share (savings) accounts"
+freq_tbl(efcu$Q7_r, 1:5, rate5) |> kable()
+```
+
+```{r}
+#| label: tbl-r1-desc
+#| tbl-cap: "Q7r: Descriptive statistics"
+desc(efcu, "Q7_r", "Savings rates") |> select(-Variable, -Item) |> kable()
+```
+:::
+
+::: {.column width="58%"}
+```{r}
+#| label: fig-r1-bar
+#| fig-cap: "Members' opinion of savings rates (Q7r)"
+#| fig-width: 7
+#| fig-height: 5.5
+bar_freq(efcu$Q7_r, 1:5, rate5, "Rates on share (savings) accounts")
+```
+:::
+::::
+
+[Q7r: 1 = Very low, 5 = Very high.]{.note}
+
+## R1: One Sample t-test
+
+```{r}
+#| label: tbl-r1-ttest
+#| tbl-cap: "Q7r: One sample t-test"
+t_one(efcu, "Q7_r", "Rates on share (savings) accounts") |> kable()
+```
+
+[Test value = 3 (scale midpoint). α = .05.]{.note}
+
+## R1: Insight
+
+Savings rates are not what draws members in. Most members (`r pct(efcu$Q7_r, 3)`) see the rates on their share accounts as simply average, and only `r pct(efcu$Q7_r, 4:5)` see them as high (@tbl-r1-freq, @fig-r1-bar). The mean sits right at the midpoint (M = `r mn(efcu$Q7_r)`, @tbl-r1-desc) and does not differ from "Average" (`r t_txt(efcu$Q7_r)`, @tbl-r1-ttest).
+
+Members likely join for reasons other than savings rates, so the Credit Union cannot rely on rates as a recruiting message.
+
+# R2: Borrowing Elsewhere
+
+[R2: Why do members use other financial institutions when they need to borrow funds?]{.rq}
+
+## R2: Descriptive Statistics, Q8r
+
+:::: {.columns}
+::: {.column width="42%"}
+```{r}
+#| label: tbl-r2-freq-q8
+#| tbl-cap: "Q8r: Rates charged on borrowed funds"
+freq_tbl(efcu$Q8_r, 1:5, rate5) |> kable()
+```
+:::
+
+::: {.column width="58%"}
+```{r}
+#| label: fig-r2-bar-q8
+#| fig-cap: "Members' opinion of loan rates (Q8r)"
+#| fig-width: 7
+#| fig-height: 5.5
+bar_freq(efcu$Q8_r, 1:5, rate5, "Rates charged on borrowed funds")
+```
+:::
+::::
+
+[Q8r: 1 = Very low, 5 = Very high.]{.note}
+
+## R2: Descriptive Statistics, Q30
+
+:::: {.columns}
+::: {.column width="42%"}
+```{r}
+#| label: tbl-r2-freq-q30
+#| tbl-cap: "Q30: CU loan rates are lower than others"
+freq_tbl(efcu$q30, 1:5, lik5) |> kable()
+```
+:::
+
+::: {.column width="58%"}
+```{r}
+#| label: fig-r2-bar-q30
+#| fig-cap: "Agreement that CU loan rates are lower than others (Q30)"
+#| fig-width: 7
+#| fig-height: 5.5
+bar_freq(efcu$q30, 1:5, c("Strongly\ndisagree", "Disagree", "Uncertain", "Agree", "Strongly\nagree"),
+         "CU loan rates are lower than others")
+```
+:::
+::::
+
+[Q30: 1 = Strongly disagree, 5 = Strongly agree.]{.note}
+
+## R2: One Sample t-test
+
+```{r}
+#| label: tbl-r2-desc
+#| tbl-cap: "Q8r and Q30: Descriptive statistics"
+desc(efcu, c("Q8_r", "q30"),
+     c("Rates charged on borrowed funds", "CU loan rates are lower than others")) |> kable()
+```
+
+```{r}
+#| label: tbl-r2-ttest
+#| tbl-cap: "Q8r and Q30: One sample t-tests"
+t_one(efcu, c("Q8_r", "q30"),
+      c("Rates charged on borrowed funds", "CU loan rates are lower than others")) |> kable()
+```
+
+[Test value = 3 (scale midpoint). α = .05.]{.note}
+
+## R2: Insight
+
+Members see no price advantage in borrowing from the Credit Union. Over half (`r pct(efcu$Q8_r, 3)`) call its loan rates average, and more members call them high (`r pct(efcu$Q8_r, 4:5)`) than low (`r pct(efcu$Q8_r, 1:2)`) (@tbl-r2-freq-q8, @fig-r2-bar-q8). Members are also split on whether its loan rates beat other lenders: `r pct(efcu$q30, 3)` are uncertain, `r pct(efcu$q30, 1:2)` disagree, and `r pct(efcu$q30, 4:5)` agree (@tbl-r2-freq-q30, @fig-r2-bar-q30).
+
+Both means sit near the midpoint (M = `r mn(efcu$Q8_r)` and `r mn(efcu$q30)`, @tbl-r2-desc) and neither differs from neutral (Q8r: `r t_txt(efcu$Q8_r)`; Q30: `r t_txt(efcu$q30)`, @tbl-r2-ttest). Without a clear rate advantage, members have little reason to choose the Credit Union over other lenders when they borrow.
+
+# R5: Awareness of Services
+
+[R5: How well are the members aware of the services offered by the Credit Union?]{.rq}
+
+```{r}
+#| label: r5-setup
+#| include: false
+aware_vars <- paste0("q", 13:26, "_r")
+aware_labels <- c(
+  "Regular share account", "Special subaccounts", "Christmas club account",
+  "Individual retirement account", "MasterCard credit card", "Signature loans",
+  "New car loans", "Late model car loans", "Older model car loans",
+  "Household goods/appliance loans", "Recreational loans",
+  "Share collateralized loans", "IRA loans", "Line of credit loans"
+)
+```
+
+## R5: Descriptive Statistics, Chart
+
+```{r}
+#| label: fig-r5-bar
+#| fig-cap: "Awareness and use of Credit Union services (Q13r to Q26r), sorted by percent unaware"
+#| fig-width: 12
+#| fig-height: 6.2
+aware_long <- map2_dfr(aware_vars, aware_labels, \(v, lab) {
+  tibble(Service = lab, Code = efcu[[v]])
+}) |>
+  filter(!is.na(Code)) |>
+  count(Service, Code) |>
+  group_by(Service) |>
+  mutate(Percent = 100 * n / sum(n)) |>
+  ungroup() |>
+  mutate(Awareness = factor(Code, levels = 1:3,
+                            labels = c("Unaware", "Aware, not used", "Aware, used")))
+
+unaware_order <- aware_long |>
+  filter(Code == 1) |>
+  select(Service, unaware = Percent) |>
+  right_join(tibble(Service = aware_labels), by = "Service") |>
+  mutate(unaware = replace_na(unaware, 0)) |>
+  arrange(unaware) |>
+  pull(Service)
+
+aware_long |>
+  mutate(Service = factor(Service, levels = unaware_order)) |>
+  ggplot(aes(Percent, Service, fill = fct_rev(Awareness))) +
+  geom_col(width = 0.75) +
+  scale_fill_manual(values = c("Unaware" = "#B5462E", "Aware, not used" = "#C9CED3",
+                               "Aware, used" = bar_col),
+                    breaks = c("Unaware", "Aware, not used", "Aware, used")) +
+  scale_x_continuous(expand = c(0, 0)) +
+  labs(x = "Percent of members", y = NULL, fill = NULL) +
+  theme(legend.position = "top", panel.grid.major.y = element_blank())
+```
+
+## R5: Descriptive Statistics, Table {.scrollable}
+
+```{r}
+#| label: tbl-r5-freq
+#| tbl-cap: "Awareness of services: n (%)"
+tibble(Variable = aware_vars, Service = aware_labels) |>
+  mutate(
+    Unaware = map_int(Variable, \(v) sum(efcu[[v]] == 1, na.rm = TRUE)),
+    `Aware, not used` = map_int(Variable, \(v) sum(efcu[[v]] == 2, na.rm = TRUE)),
+    `Aware, used` = map_int(Variable, \(v) sum(efcu[[v]] == 3, na.rm = TRUE))
+  ) |>
+  mutate(across(Unaware:`Aware, used`,
+                \(x) sprintf("%d (%.1f%%)", x, 100 * x / nrow(efcu)))) |>
+  kable()
+```
+
+## R5: Chi-square Goodness-of-Fit Test {.scrollable}
+
+```{r}
+#| label: tbl-r5-chisq
+#| tbl-cap: "Awareness of services: Chi-square goodness-of-fit tests"
+gof(efcu, aware_vars, aware_labels) |> kable()
+```
+
+[Equal expected frequencies across the observed categories. α = .05.]{.note}
+
+## R5: Insight
+
+Members know about most loan products but do not use them, and several savings products are largely unknown (@tbl-r5-freq, @fig-r5-bar). Signature loans (`r pct(efcu$q18_r, 2)`), late model car loans (`r pct(efcu$q20_r, 2)`), and new car loans (`r pct(efcu$q19_r, 2)`) are known but unused by most members. The biggest awareness gaps are the regular share account (`r pct(efcu$q13_r, 1)` unaware), IRA loans (`r pct(efcu$q25_r, 1)`), and share collateralized loans (`r pct(efcu$q24_r, 1)`).
+
+The MasterCard credit card (`r pct(efcu$q17_r, 3)`) and line of credit loans (`r pct(efcu$q26_r, 3)`) are the most used services. Awareness of the line of credit is universal (`r pct(efcu$q26_r, 2:3)` aware). These patterns are not due to chance for any of the 14 services (all p < .001, @tbl-r5-chisq). The Credit Union's challenge is turning awareness of its loans into use, and building awareness of its savings and IRA products.
+
+# R6: Operational Effectiveness
+
+[R6: What are the members' attitudes and beliefs about how effectively the Credit Union is operated?]{.rq}
+
+## R6: Descriptive Statistics, Statements and Confidentiality
+
+:::: {.columns}
+::: {.column width="50%"}
+```{r}
+#| label: tbl-r6-freq-q9
+#| tbl-cap: "Q9r: Frequency of statements"
+freq_tbl(efcu$q9_r, 2:3, c("Not often enough", "About right")) |> kable()
+```
+
+```{r}
+#| label: tbl-r6-freq-q10
+#| tbl-cap: "Q10r: Accuracy of statements"
+freq_tbl(efcu$q10_r, 1:4, c("Poor", "Fair", "Good", "Excellent")) |> kable()
+```
+:::
+
+::: {.column width="50%"}
+```{r}
+#| label: tbl-r6-freq-q11
+#| tbl-cap: "Q11: Statements are easy to understand"
+freq_tbl(efcu$q11, 1:2, c("Yes", "No")) |> kable()
+```
+
+```{r}
+#| label: tbl-r6-freq-q12
+#| tbl-cap: "Q12rc: Accounts are kept confidential"
+freq_tbl(efcu$q12_rc, 1:2, c("Yes", "No")) |> kable()
+```
+:::
+::::
+
+[Q12rc: "No answer" recoded to missing.]{.note}
+
+## R6: Descriptive Statistics, Statements and Confidentiality Chart
+
+```{r}
+#| label: fig-r6-statements
+#| fig-cap: "Statements and confidentiality (Q9r, Q10r, Q11, Q12rc)"
+#| fig-width: 12
+#| fig-height: 6.2
+items <- list(
+  list(efcu$q9_r, 2:3, c("Not often enough", "About right"), "Q9r: Frequency of statements"),
+  list(efcu$q10_r, 1:4, c("Poor", "Fair", "Good", "Excellent"), "Q10r: Accuracy of statements"),
+  list(efcu$q11, 1:2, c("Yes", "No"), "Q11: Statements easy to understand"),
+  list(efcu$q12_rc, 1:2, c("Yes", "No"), "Q12rc: Accounts kept confidential")
+)
+
+map_dfr(items, \(it) freq_tbl(it[[1]], it[[2]], it[[3]]) |>
+          mutate(Item = it[[4]], Order = row_number())) |>
+  mutate(Item = factor(Item, levels = map_chr(items, 4)),
+         Response = reorder(paste(Item, Response, sep = "__"), Order)) |>
+  ggplot(aes(Response, Percent)) +
+  geom_col(fill = bar_col, width = 0.7) +
+  geom_text(aes(label = paste0(Percent, "%")), vjust = -0.4, size = 5) +
+  scale_x_discrete(labels = \(x) sub(".*__", "", x)) +
+  scale_y_continuous(limits = c(0, 112), breaks = seq(0, 100, 25)) +
+  facet_wrap(~ Item, scales = "free_x", nrow = 1, labeller = label_wrap_gen(18)) +
+  labs(x = NULL, y = "Percent of members") +
+  theme(panel.grid.major.x = element_blank(),
+        strip.text = element_text(face = "bold"),
+        axis.text.x = element_text(angle = 30, hjust = 1))
+```
+
+## R6: Chi-square Goodness-of-Fit Test
+
+```{r}
+#| label: tbl-r6-chisq
+#| tbl-cap: "Q9r, Q10r, Q11, and Q12rc: Chi-square goodness-of-fit tests"
+gof(efcu, c("q9_r", "q10_r", "q11", "q12_rc"),
+    c("Frequency of statements", "Accuracy of statements",
+      "Statements are easy to understand", "Accounts are kept confidential")) |> kable()
+```
+
+[Equal expected frequencies across the observed categories. α = .05.]{.note}
+
+## R6: Descriptive Statistics, Operations
+
+```{r}
+#| label: r6-ops-setup
+#| include: false
+ops_vars <- c(paste0("q", 31:34), "Q37_r")
+ops_labels <- c(
+  "Personnel keep financial info confidential",
+  "Prompt in processing loan applications",
+  "Financial services meet members' needs",
+  "Loan applications are simple and easy",
+  "Overall rating of management and operation"
+)
+```
+
+```{r}
+#| label: tbl-r6-desc
+#| tbl-cap: "Q31 to Q34 and Q37r: Descriptive statistics"
+desc(efcu, ops_vars, ops_labels) |> kable()
+```
+
+[Q31 to Q34: 1 = Strongly disagree, 5 = Strongly agree. Q37r: 1 = Very poor, 5 = Excellent.]{.note}
+
+## R6: Descriptive Statistics, Operations Chart
+
+```{r}
+#| label: fig-r6-means
+#| fig-cap: "Mean ratings of Credit Union operations (dashed line = midpoint of 3)"
+#| fig-width: 12
+#| fig-height: 5.5
+desc(efcu, ops_vars, ops_labels) |>
+  mutate(Item = fct_reorder(Item, Mean)) |>
+  ggplot(aes(Mean, Item)) +
+  geom_col(fill = bar_col, width = 0.65) +
+  geom_vline(xintercept = 3, linetype = "dashed") +
+  geom_text(aes(label = sprintf("%.2f", Mean)), hjust = -0.2, size = 5.5) +
+  scale_x_continuous(limits = c(0, 5), breaks = 1:5, expand = c(0, 0)) +
+  labs(x = "Mean (1 to 5)", y = NULL) +
+  theme(panel.grid.major.y = element_blank())
+```
+
+## R6: Descriptive Statistics, Overall Rating
+
+:::: {.columns}
+::: {.column width="42%"}
+```{r}
+#| label: tbl-r6-freq-q37
+#| tbl-cap: "Q37r: Overall rating of management and operation"
+freq_tbl(efcu$Q37_r, 1:5, c("Very poor", "Poor", "Average", "Good", "Excellent")) |> kable()
+```
+:::
+
+::: {.column width="58%"}
+```{r}
+#| label: fig-r6-bar-q37
+#| fig-cap: "Overall rating of management and operation (Q37r)"
+#| fig-width: 7
+#| fig-height: 5.5
+bar_freq(efcu$Q37_r, 1:5, c("Very poor", "Poor", "Average", "Good", "Excellent"),
+         "Overall rating of management and operation")
+```
+:::
+::::
+
+[Q37r: 1 = Very poor, 5 = Excellent.]{.note}
+
+## R6: One Sample t-test
+
+```{r}
+#| label: tbl-r6-ttest
+#| tbl-cap: "Q31 to Q34 and Q37r: One sample t-tests"
+t_one(efcu, ops_vars, ops_labels) |> kable()
+```
+
+[Test value = 3 (scale midpoint). α = .05.]{.note}
+
+## R6: Insight
+
+Members believe the Credit Union is run well. Most say statements arrive about as often as they should (`r pct(efcu$q9_r, 3)`), and `r pct(efcu$q10_r, 3:4)` rate them good or excellent for accuracy (@tbl-r6-freq-q9, @tbl-r6-freq-q10, @fig-r6-statements). Nearly all members (`r pct(efcu$q11, 1)`) find statements easy to understand (@tbl-r6-freq-q11), and about seven in ten who answered (`r pct(efcu$q12_rc, 1)`) say their accounts are kept confidential (@tbl-r6-freq-q12). None of these patterns are due to chance (all p < .001, @tbl-r6-chisq).
+
+Members also agree that personnel protect their financial information (M = `r mn(efcu$q31)`), loans are processed promptly (M = `r mn(efcu$q32)`), and services meet their needs (M = `r mn(efcu$q33)`) (@tbl-r6-desc, @fig-r6-means). Loan applications score lowest (M = `r mn(efcu$q34)`), so simplifying them is the clearest improvement area. Overall, `r pct(efcu$Q37_r, 4:5)` rate management and operation as good or excellent (M = `r mn(efcu$Q37_r)`, @tbl-r6-freq-q37, @fig-r6-bar-q37). Every item is above neutral (all t ≥ `r sprintf("%.2f", min(map_dbl(ops_vars, \(v) t.test(na.omit(efcu[[v]]), mu = 3)$statistic)))`, p < .001, @tbl-r6-ttest).
+
+# Appendix
+
+-   GitHub repo: <https://github.com/lewiswaddell/IC11-2-Case-31>
+-   GitHub Pages: <https://lewiswaddell.github.io/IC11-2-Case-31/>
