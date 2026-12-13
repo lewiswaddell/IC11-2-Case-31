@@ -2,6 +2,7 @@
 title: "IC11-2-Case 31 - Summary of Data Analysis: R1, R2, R5, & R6"
 author: "Leeann Lewis-Waddell"
 date: today
+date-format: long
 format:
   revealjs: 
     theme: simple
