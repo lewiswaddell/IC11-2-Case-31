@@ -492,5 +492,5 @@ Members also agree that personnel protect their financial information (M = `r mn
 
 # Appendix
 
--   GitHub repo: <https://github.com/lewiswaddell/IC11-2-Case-31>
+-   GitHub repo: <https://github.com/lewiswaddell/IC11-2-Case-31.git>
 -   GitHub Pages: <https://lewiswaddell.github.io/IC11-2-Case-31/>
